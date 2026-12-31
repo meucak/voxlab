@@ -18,7 +18,7 @@
           <div class="status-led" id="statusLed" aria-hidden="true"></div>
           <div class="brand-text">
             <h1 class="brand-title">VOXLAB</h1>
-            <span class="brand-sub">S11 AKUSTİK VOKAL KOÇU</span>
+            <span class="brand-sub">AKUSTİK VOKAL STÜDYOSU</span>
           </div>
           <div class="track-pill" id="trackName" title="Yüklü ses kaynağı">HAZIR // KAYIT YOK</div>
         </div>
@@ -52,12 +52,27 @@
           <button class="btn" id="btnExportJson" type="button" disabled title="Seçili analiz raporunu JSON olarak indir">
             JSON
           </button>
+
+          <div class="ui-scale" role="group" aria-label="Arayüz ölçeği">
+            <button class="btn btn-xs" id="btnScaleDown" type="button" title="Arayüzü küçült">A−</button>
+            <span class="scale-val" id="scaleVal">100%</span>
+            <button class="btn btn-xs" id="btnScaleUp" type="button" title="Arayüzü büyüt">A+</button>
+          </div>
         </div>
 
         <div class="trigger-readout" id="triggerBadge" aria-live="polite">
           <span id="trigText">RAW MIC: BEKLEMEDE</span>
         </div>
       </header>
+
+      <!-- S25 SIGNATURE ACOUSTIC CRIMSON FELT DIVIDER -->
+      <div class="felt-strip" aria-hidden="true"></div>
+
+      <!-- INLINE ERROR / NOTICE BANNER -->
+      <div class="notice-banner" id="noticeBanner" role="alert" hidden>
+        <span id="noticeText"></span>
+        <button class="btn btn-xs" id="btnCloseNotice" type="button" aria-label="Uyarıyı kapat">Kapat</button>
+      </div>
 
       <!-- PROGRESS / NOTICE BAR -->
       <div class="progress-strip" id="progressStrip" hidden>

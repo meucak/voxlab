@@ -40,11 +40,25 @@ export function encodeWavPCM16(samples, sampleRate) {
 
 const WORKLET_CODE = `
 class RawCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.stopped = false;
+    this.port.onmessage = (e) => {
+      if (e.data === 'stop') this.stopped = true;
+    };
+  }
   process(inputs) {
+    if (this.stopped) return false;
     const input = inputs[0];
-    if (input && input[0] && input[0].length > 0) {
-      const copy = new Float32Array(input[0].length);
-      copy.set(input[0]);
+    if (input && input.length > 0 && input[0] && input[0].length > 0) {
+      const ch0 = input[0];
+      const copy = new Float32Array(ch0.length);
+      if (input.length > 1 && input[1]) {
+        const ch1 = input[1];
+        for (let i = 0; i < ch0.length; i++) copy[i] = 0.5 * (ch0[i] + ch1[i]);
+      } else {
+        copy.set(ch0);
+      }
       this.port.postMessage(copy, [copy.buffer]);
     }
     return true;
@@ -52,6 +66,23 @@ class RawCaptureProcessor extends AudioWorkletProcessor {
 }
 registerProcessor('raw-capture-processor', RawCaptureProcessor);
 `;
+
+function mapMicError(err) {
+  const name = err?.name || "";
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Mikrofon izni reddedildi. Tarayıcı adres çubuğundaki kilit/mikrofon simgesinden izin verip tekrar dene.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "Sistemde kullanılabilir bir mikrofon bulunamadı. Bağlantıyı ve ses ayarlarını kontrol et.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "Mikrofon başka bir uygulama tarafından kullanılıyor veya sürücü açılamadı.";
+  }
+  if (name === "SecurityError") {
+    return "Mikrofon kaydı için güvenli bağlam (HTTPS veya localhost) gerekiyor.";
+  }
+  return `Mikrofon başlatılamadı: ${err?.message || name || err}`;
+}
 
 export class AudioEngine {
   constructor() {
@@ -80,10 +111,12 @@ export class AudioEngine {
     this.micStream = null;
     this.recSource = null;
     this.recNode = null;
+    this.recSilentGain = null;
     this.recChunks = [];
     this.recTotalSamples = 0;
     this.recStartTime = 0;
     this.recSettings = null;
+    this.recEngine = "";
     this.workletLoaded = false;
     this.livePeak = 0;
     this.liveRms = 0;
@@ -301,15 +334,34 @@ export class AudioEngine {
     this.stop();
     await this.ensureContext();
 
-    // Critical for vocal harmonic/subharmonic analysis: disable AEC/NS/AGC!
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: 1,
-      },
-    });
+    // Critical for vocal harmonic/subharmonic analysis: prefer raw unprocessed mic (no AEC/NS/AGC).
+    // Use `ideal` + automatic fallback so strict drivers never throw OverconstrainedError!
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: { ideal: false },
+          noiseSuppression: { ideal: false },
+          autoGainControl: { ideal: false },
+          channelCount: { ideal: 1 },
+        },
+      });
+    } catch (err) {
+      if (err?.name === "OverconstrainedError" || err?.name === "ConstraintNotSatisfiedError") {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } else {
+        throw new Error(mapMicError(err));
+      }
+    }
+
+    // Some browsers suspend AudioContext while the mic permission dialog is open.
+    if (this.ctx.state === "suspended") {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // continue; state checked below
+      }
+    }
 
     const track = stream.getAudioTracks()[0];
     this.recSettings = track?.getSettings ? track.getSettings() : {};
@@ -326,7 +378,15 @@ export class AudioEngine {
     const src = this.ctx.createMediaStreamSource(stream);
     this.recSource = src;
 
+    // Silent sink keeps the audio processing graph pulled on ALL browsers (Chrome/Firefox/Safari)
+    // WITHOUT sending mic audio to speakers (zero feedback howl)!
+    const silentGain = this.ctx.createGain();
+    silentGain.gain.value = 0;
+    silentGain.connect(this.ctx.destination);
+    this.recSilentGain = silentGain;
+
     const onChunk = (chunk) => {
+      if (!this.isRecording || !chunk || chunk.length === 0) return;
       this.recChunks.push(chunk);
       this.recTotalSamples += chunk.length;
       let pk = 0;
@@ -341,28 +401,41 @@ export class AudioEngine {
         this.liveRing[this.liveRingPos] = v;
         this.liveRingPos = (this.liveRingPos + 1) & 4095;
       }
-      this.livePeak = Math.max(pk, this.livePeak * 0.85);
+      this.livePeak = Math.max(pk, this.livePeak * 0.88);
       this.liveRms = Math.sqrt(sq / Math.max(1, chunk.length));
       if (clip) this.liveClip = true;
     };
 
+    let attached = false;
     if (this.ctx.audioWorklet) {
-      if (!this.workletLoaded) {
-        const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
-        const url = URL.createObjectURL(blob);
-        try {
-          await this.ctx.audioWorklet.addModule(url);
-          this.workletLoaded = true;
-        } finally {
-          URL.revokeObjectURL(url);
+      try {
+        if (!this.workletLoaded) {
+          const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+          const url = URL.createObjectURL(blob);
+          try {
+            await this.ctx.audioWorklet.addModule(url);
+            this.workletLoaded = true;
+          } finally {
+            URL.revokeObjectURL(url);
+          }
         }
+        const node = new AudioWorkletNode(this.ctx, "raw-capture-processor", {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          channelCount: 1,
+        });
+        node.port.onmessage = (e) => onChunk(e.data);
+        src.connect(node);
+        node.connect(silentGain);
+        this.recNode = node;
+        this.recEngine = "AudioWorklet";
+        attached = true;
+      } catch {
+        // Fallback cleanly to ScriptProcessorNode below
       }
-      const node = new AudioWorkletNode(this.ctx, "raw-capture-processor");
-      node.port.onmessage = (e) => onChunk(e.data);
-      src.connect(node);
-      // Do NOT connect mic directly to destination (prevents feedback howl!)
-      this.recNode = node;
-    } else {
+    }
+
+    if (!attached) {
       const proc = this.ctx.createScriptProcessor(2048, 1, 1);
       proc.onaudioprocess = (e) => {
         const inp = e.inputBuffer.getChannelData(0);
@@ -371,27 +444,46 @@ export class AudioEngine {
         onChunk(copy);
       };
       src.connect(proc);
-      proc.connect(this.ctx.destination);
+      proc.connect(silentGain);
       this.recNode = proc;
+      this.recEngine = "ScriptProcessor";
     }
 
     this.isRecording = true;
-    return this.recSettings;
+    this.recStartTime = this.ctx.currentTime;
+    return {
+      settings: this.recSettings,
+      engine: this.recEngine,
+      sampleRate: this.ctx.sampleRate,
+      ctxState: this.ctx.state,
+    };
   }
 
   getRecordingElapsed() {
     if (!this.isRecording || !this.ctx) return 0;
-    return this.ctx.currentTime - this.recStartTime;
+    return Math.max(0, this.ctx.currentTime - this.recStartTime);
   }
 
   async stopRecording() {
     if (!this.isRecording) return null;
+
+    // Brief flush window so the last AudioWorklet chunk arrives before teardown
+    if (this.recEngine === "AudioWorklet" && this.recNode?.port) {
+      await new Promise((r) => setTimeout(r, 45));
+      try {
+        this.recNode.port.postMessage("stop");
+      } catch {
+        // noop
+      }
+    }
+
     this.isRecording = false;
 
     if (this.recNode) {
       try {
         this.recNode.disconnect();
         if (this.recNode.port) this.recNode.port.onmessage = null;
+        if (this.recNode.onaudioprocess) this.recNode.onaudioprocess = null;
       } catch {
         // noop
       }
@@ -405,13 +497,26 @@ export class AudioEngine {
       }
       this.recSource = null;
     }
+    if (this.recSilentGain) {
+      try {
+        this.recSilentGain.disconnect();
+      } catch {
+        // noop
+      }
+      this.recSilentGain = null;
+    }
     if (this.micStream) {
       for (const t of this.micStream.getTracks()) t.stop();
       this.micStream = null;
     }
 
     const total = this.recTotalSamples;
-    if (total === 0) return null;
+    if (total === 0) {
+      this.recChunks = [];
+      throw new Error(
+        "Mikrofondan hiç ses örneği gelmedi (0 sample). Başka bir mikrofon seçili olabilir veya tarayıcı ses motoru askıda kalmış olabilir."
+      );
+    }
 
     const merged = new Float32Array(total);
     let pos = 0;

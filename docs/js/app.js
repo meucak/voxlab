@@ -9,6 +9,7 @@ import { ScopeRenderer } from "./renderer.js";
 import { generateSyntheticVoice } from "./dsp/synth.js";
 
 const STORAGE_KEY_CALIB = "voxlab_calibration_v1";
+const STORAGE_KEY_SCALE = "voxlab_ui_scale_v1";
 
 const $ = (id) => document.getElementById(id);
 
@@ -21,6 +22,12 @@ const ui = {
   synthSelect: $("synthSelect"),
   btnExportWav: $("btnExportWav"),
   btnExportJson: $("btnExportJson"),
+  btnScaleDown: $("btnScaleDown"),
+  btnScaleUp: $("btnScaleUp"),
+  scaleVal: $("scaleVal"),
+  noticeBanner: $("noticeBanner"),
+  noticeText: $("noticeText"),
+  btnCloseNotice: $("btnCloseNotice"),
   triggerBadge: $("triggerBadge"),
   trigText: $("trigText"),
   progressStrip: $("progressStrip"),
@@ -261,14 +268,62 @@ function redrawSpectrum() {
   renderer.renderSpectrum(state.lastSpectrum, state.showSubGrid);
 }
 
+function showNotice(msg) {
+  ui.noticeText.textContent = msg;
+  ui.noticeBanner.hidden = false;
+}
+
+function hideNotice() {
+  ui.noticeBanner.hidden = true;
+}
+
+// UI Scale (zoom-safe rem control: 85% .. 145%)
+const SCALE_STEPS = [12, 13, 14, 15, 16, 18, 20];
+let scalePx = (() => {
+  try {
+    const saved = Number(localStorage.getItem(STORAGE_KEY_SCALE));
+    if (SCALE_STEPS.includes(saved)) return saved;
+  } catch {
+    // noop
+  }
+  return 14;
+})();
+
+function applyUiScale(px) {
+  scalePx = px;
+  document.documentElement.style.setProperty("--base-px", `${px}px`);
+  ui.scaleVal.textContent = `${Math.round((px / 14) * 100)}%`;
+  try {
+    localStorage.setItem(STORAGE_KEY_SCALE, String(px));
+  } catch {
+    // noop
+  }
+  // Redraw canvases cleanly at new dimensions
+  requestAnimationFrame(() => {
+    redrawBase();
+    redrawOverlay();
+    redrawSpectrum();
+  });
+}
+
 function startLoopIfNeeded() {
   if (state.rafId) return;
   const tick = () => {
     if (audio.isRecording) {
-      renderer.renderLiveMic(audio.liveRing, audio.liveRingPos, audio.livePeak, audio.liveClip);
-      ui.timeReadout.textContent = `${fmtTime(audio.getRecordingElapsed())} / CANLI`;
+      renderer.renderLiveMic(
+        audio.liveRing,
+        audio.liveRingPos,
+        audio.livePeak,
+        audio.liveClip,
+        audio.recTotalSamples,
+        audio.ctx?.sampleRate || 48000
+      );
+      const sec = audio.getRecordingElapsed();
+      ui.timeReadout.textContent = `${fmtTime(sec)} / CANLI`;
       if (audio.liveClip) {
         setStatus("clip", "MIC CLIP! KAZANCI DÜŞÜR");
+      } else if (audio.recTotalSamples > 0) {
+        setStatus("rec", `KAYIT · ${(audio.recTotalSamples / 1000).toFixed(0)}k örnek (${audio.recEngine})`);
       }
       state.rafId = requestAnimationFrame(tick);
       return;
@@ -581,38 +636,63 @@ function zoomBy(factor) {
 ui.btnRecord.addEventListener("click", toggleRecording);
 
 async function toggleRecording() {
+  hideNotice();
   if (audio.isRecording) {
     stopLoop();
     ui.btnRecord.classList.remove("recording");
     ui.btnRecordLabel.textContent = "Kayıt Al";
-    const res = await audio.stopRecording();
-    if (res) {
-      submitTrackForAnalysis(res.samples, res.sampleRate, res.name);
-    } else {
-      setStatus("ok", "KAYIT İPTAL");
+    try {
+      const res = await audio.stopRecording();
+      if (res) {
+        submitTrackForAnalysis(res.samples, res.sampleRate, res.name);
+      } else {
+        setStatus("ok", "KAYIT İPTAL");
+        redrawBase();
+        redrawOverlay();
+      }
+    } catch (err) {
+      setStatus("clip", "KAYIT HATASI");
+      showNotice(err?.message || String(err));
+      redrawBase();
+      redrawOverlay();
     }
     return;
   }
 
   try {
-    const settings = await audio.startRecording();
+    const info = await audio.startRecording();
     ui.btnRecord.classList.add("recording");
     ui.btnRecordLabel.textContent = "Kaydı Durdur";
+    const s = info?.settings || {};
     const rawFlag =
-      settings &&
-      settings.echoCancellation === false &&
-      settings.noiseSuppression === false &&
-      settings.autoGainControl === false;
+      s.echoCancellation === false &&
+      s.noiseSuppression === false &&
+      s.autoGainControl === false;
     setStatus(
       "rec",
-      rawFlag ? "RAW MIC AKTİF // AEC·NS·AGC KAPALI" : "MIC KAYIT AKTİF (TARAYICI İŞLEME OLABİLİR)"
+      rawFlag
+        ? `RAW MIC AKTİF · ${info.engine}`
+        : `MIC AKTİF (${info?.engine || "PCM"})`
     );
+    if (info?.ctxState === "suspended") {
+      showNotice("Tarayıcı ses motoru askıda (suspended) görünüyor. Sayfaya bir kez tıklayıp yeniden Kayıt Al'a bas.");
+    }
     startLoopIfNeeded();
   } catch (err) {
     setStatus("clip", "MİKROFON HATASI");
-    alert(err?.message || String(err));
+    showNotice(err?.message || String(err));
   }
 }
+
+ui.btnCloseNotice.addEventListener("click", hideNotice);
+ui.btnScaleDown.addEventListener("click", () => {
+  const idx = SCALE_STEPS.indexOf(scalePx);
+  if (idx > 0) applyUiScale(SCALE_STEPS[idx - 1]);
+});
+ui.btnScaleUp.addEventListener("click", () => {
+  const idx = SCALE_STEPS.indexOf(scalePx);
+  if (idx >= 0 && idx < SCALE_STEPS.length - 1) applyUiScale(SCALE_STEPS[idx + 1]);
+});
 
 ui.fileInput.addEventListener("change", async (ev) => {
   const file = ev.target.files?.[0];
@@ -926,7 +1006,7 @@ function renderAnalysis(stats, cls) {
     const clamped = Math.max(-50, Math.min(50, stats.cents));
     ui.centsNeedle.style.left = `${50 + clamped}%`;
     ui.centsNeedle.style.opacity = "1";
-    ui.centsNeedle.style.background = Math.abs(clamped) < 12 ? "#34D399" : "#F5C518";
+    ui.centsNeedle.style.background = Math.abs(clamped) < 12 ? "#E59A24" : "#F6F5F1";
   } else {
     ui.centsNeedle.style.opacity = "0";
   }
@@ -994,7 +1074,7 @@ function renderAnalysis(stats, cls) {
   for (let i = 0; i < 4; i++) {
     const v = Math.max(0, Math.min(1, stats.aperiodicity?.[i] ?? 0));
     ui.ap[i].style.width = `${Math.round(v * 100)}%`;
-    ui.ap[i].style.background = v > 0.6 ? "#E11D48" : v > 0.35 ? "#F5C518" : "#34D399";
+    ui.ap[i].style.background = v > 0.6 ? "#C24141" : v > 0.35 ? "#E59A24" : "#B5A47A";
     ui.apVal[i].textContent = v.toFixed(2);
   }
 
@@ -1146,6 +1226,7 @@ function renderComparison(cmp) {
 }
 
 // Initial paint
+applyUiScale(scalePx);
 renderCalibrationUI();
 redrawBase();
 redrawSpectrum();

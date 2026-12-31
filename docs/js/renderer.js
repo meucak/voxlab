@@ -9,28 +9,28 @@
  */
 
 const PALETTE = {
-  bg: "#080B0F",
-  gridMinor: "#161E28",
-  gridMajor: "#243140",
-  axisText: "#7E8FA6",
-  ch1: "#F5C518", // Pitch / Waveform highlight
-  ch2: "#22D3EE", // Harmonics / Selection / Spectrum
-  ch3: "#E855A5", // Subharmonics (f0/2)
-  ch4: "#34D399", // Clarity / Envelope
-  crimson: "#E11D48",
-  ink: "#E2E8F0",
+  bg: "#0D0D0F",
+  gridMinor: "#1A1A1E",
+  gridMajor: "#2A2A30",
+  axisText: "#8E8E96",
+  ch1: "#E59A24", // Amber LED — Pitch / Waveform
+  ch2: "#F6F5F1", // Warm Ivory — Harmonics / Selection / Spectrum
+  ch3: "#C24141", // Acoustic Crimson — Subharmonics (f0/2)
+  ch4: "#B5A47A", // Warm Brass — Envelope / Clarity
+  crimson: "#E05252",
+  ink: "#ECECEF",
 };
 
-// Perceptually crisp dark-lab spectrogram colormap (charcoal -> slate blue -> cyan -> amber -> pale gold)
+// S25 Piyano warm studio thermal colormap (obsidian -> deep crimson felt -> amber LED -> warm ivory)
 const SPEC_LUT = new Uint8Array(256 * 3);
 (() => {
   const stops = [
-    [0.0, 8, 11, 15],
-    [0.24, 15, 32, 54],
-    [0.48, 22, 108, 140],
-    [0.68, 34, 211, 238],
-    [0.84, 245, 197, 24],
-    [1.0, 255, 245, 210],
+    [0.0, 13, 13, 15],
+    [0.24, 42, 18, 20],
+    [0.48, 125, 34, 34],
+    [0.7, 198, 114, 28],
+    [0.86, 229, 154, 36],
+    [1.0, 246, 245, 241],
   ];
   for (let i = 0; i < 256; i++) {
     const t = i / 255;
@@ -119,7 +119,7 @@ export class ScopeRenderer {
     this.viewEnd = 10;
 
     // Padding for axis labels
-    this.pad = { left: 48, right: 12, top: 20, bottom: 24 };
+    this.pad = { left: 54, right: 14, top: 24, bottom: 28 };
     this.waveHeightRatio = 0.28;
   }
 
@@ -216,12 +216,12 @@ export class ScopeRenderer {
     ctx.stroke();
 
     // Section labels
-    ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = PALETTE.axisText;
     ctx.textAlign = "left";
     ctx.textBaseline = "bottom";
-    ctx.fillText("CH1 // DALGA FORMU (AMP)", b.plotX + 4, b.waveY - 4);
-    ctx.fillText("CH2/CH3 // LOG SPEKTROGRAM (55 Hz – 10 kHz) + PERDE (f₀)", b.plotX + 4, b.specY - 2);
+    ctx.fillText("DALGA FORMU (GENLİK)", b.plotX + 4, b.waveY - 5);
+    ctx.fillText("LOG SPEKTROGRAM (55 Hz – 10 kHz) + PERDE (f₀)", b.plotX + 4, b.specY - 3);
 
     if (!this.track) {
       ctx.font = '12px "JetBrains Mono", ui-monospace, monospace';
@@ -323,14 +323,14 @@ export class ScopeRenderer {
     // Singer's Formant band marker (2.5 - 3.5 kHz)
     const sfTop = freqToY(3500);
     const sfBot = freqToY(2500);
-    ctx.fillStyle = "rgba(34, 211, 238, 0.05)";
+    ctx.fillStyle = "rgba(229, 154, 36, 0.08)";
     ctx.fillRect(b.plotX, sfTop, b.plotW, sfBot - sfTop);
 
     // Optional Harmonic & Subharmonic reference lines for selected pitchRefF0
     if (pitchRefF0 > 50 && (showHarmonicGrid || showSubGrid)) {
       ctx.setLineDash([4, 4]);
       if (showHarmonicGrid) {
-        ctx.strokeStyle = "rgba(34, 211, 238, 0.45)";
+        ctx.strokeStyle = "rgba(246, 245, 241, 0.42)";
         ctx.lineWidth = 1;
         for (let k = 1; k <= 8; k++) {
           const f = k * pitchRefF0;
@@ -343,7 +343,7 @@ export class ScopeRenderer {
         }
       }
       if (showSubGrid) {
-        ctx.strokeStyle = "rgba(232, 85, 165, 0.55)";
+        ctx.strokeStyle = "rgba(194, 65, 65, 0.65)";
         ctx.lineWidth = 1;
         for (let k = 1; k <= 6; k++) {
           const f = (k - 0.5) * pitchRefF0;
@@ -416,33 +416,33 @@ export class ScopeRenderer {
     ctx.restore();
 
     // Axis labels (Amplitude, Frequency, Time)
-    ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = PALETTE.axisText;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
-    ctx.fillText("+1.0", b.plotX - 6, b.waveY + 6);
-    ctx.fillText("0.0", b.plotX - 6, midY);
-    ctx.fillText("-1.0", b.plotX - 6, b.waveY + b.waveH - 6);
+    ctx.fillText("+1.0", b.plotX - 7, b.waveY + 8);
+    ctx.fillText("0.0", b.plotX - 7, midY);
+    ctx.fillText("-1.0", b.plotX - 7, b.waveY + b.waveH - 8);
 
     for (const f of freqTicks) {
       if (f > maxHz || f < minHz) continue;
       const y = freqToY(f);
-      ctx.fillText(f >= 1000 ? `${(f / 1000).toFixed(f % 1000 ? 1 : 0)}k` : `${f}`, b.plotX - 6, y);
+      ctx.fillText(f >= 1000 ? `${(f / 1000).toFixed(f % 1000 ? 1 : 0)}k` : `${f}`, b.plotX - 7, y);
     }
 
     // Time ticks
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     const span = this.viewEnd - this.viewStart;
-    const xDivs = Math.max(4, Math.min(10, Math.floor(b.plotW / 80)));
+    const xDivs = Math.max(4, Math.min(10, Math.floor(b.plotW / 86)));
     for (let i = 0; i <= xDivs; i++) {
       const t = this.viewStart + (span * i) / xDivs;
       const x = b.plotX + (b.plotW * i) / xDivs;
-      ctx.fillText(`${t.toFixed(span < 3 ? 2 : 1)}s`, x, b.specY + b.specH + 6);
+      ctx.fillText(`${t.toFixed(span < 3 ? 2 : 1)}s`, x, b.specY + b.specH + 7);
     }
 
     // Crisp outer borders
-    ctx.strokeStyle = "#26303E";
+    ctx.strokeStyle = "#34343A";
     ctx.lineWidth = 1;
     ctx.strokeRect(b.plotX + 0.5, b.waveY + 0.5, b.plotW - 1, b.waveH - 1);
     ctx.strokeRect(b.plotX + 0.5, b.specY + 0.5, b.plotW - 1, b.specH - 1);
@@ -474,14 +474,14 @@ export class ScopeRenderer {
       if (x1 < b.plotX || x0 > b.plotX + b.plotW) continue;
       const col =
         m.role === "baseline"
-          ? "52, 211, 153"
+          ? "181, 164, 122"
           : m.role === "post"
-          ? "225, 29, 72"
+          ? "224, 82, 82"
           : m.role === "chest"
-          ? "245, 197, 24"
+          ? "229, 154, 36"
           : m.role === "head"
-          ? "232, 85, 165"
-          : "126, 143, 166";
+          ? "194, 65, 65"
+          : "142, 142, 150";
       ctx.fillStyle = `rgba(${col}, 0.11)`;
       ctx.fillRect(x0, b.waveY, Math.max(2, x1 - x0), b.waveH);
       ctx.strokeStyle = `rgba(${col}, 0.65)`;
@@ -503,13 +503,13 @@ export class ScopeRenderer {
       const sx1 = this.timeToX(selEnd, b.plotX, b.plotW);
       const sw = Math.max(2, sx1 - sx0);
 
-      ctx.fillStyle = "rgba(34, 211, 238, 0.14)";
+      ctx.fillStyle = "rgba(229, 154, 36, 0.14)";
       ctx.fillRect(sx0, b.waveY, sw, b.waveH);
-      ctx.fillStyle = "rgba(34, 211, 238, 0.09)";
+      ctx.fillStyle = "rgba(229, 154, 36, 0.08)";
       ctx.fillRect(sx0, b.specY, sw, b.specH);
 
       // Edge handle bars
-      ctx.strokeStyle = PALETTE.ch2;
+      ctx.strokeStyle = PALETTE.ch1;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(sx0, totalY);
@@ -519,25 +519,25 @@ export class ScopeRenderer {
       ctx.stroke();
 
       // Tactile grip tabs at top of handles
-      ctx.fillStyle = PALETTE.ch2;
-      ctx.fillRect(sx0 - 4, b.waveY, 8, 12);
-      ctx.fillRect(sx1 - 4, b.waveY, 8, 12);
+      ctx.fillStyle = PALETTE.ch1;
+      ctx.fillRect(sx0 - 4, b.waveY, 8, 13);
+      ctx.fillRect(sx1 - 4, b.waveY, 8, 13);
 
       // Delta readout badge
       const dt = selEnd - selStart;
       const badgeText = `${selStart.toFixed(2)}s → ${selEnd.toFixed(2)}s  (Δ${dt.toFixed(2)}s)`;
-      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
-      const tw = ctx.measureText(badgeText).width + 10;
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      const tw = ctx.measureText(badgeText).width + 12;
       const bx = Math.max(b.plotX + 2, Math.min(b.plotX + b.plotW - tw - 2, (sx0 + sx1 - tw) * 0.5));
-      ctx.fillStyle = "rgba(8, 11, 15, 0.9)";
-      ctx.fillRect(bx, b.specY + 4, tw, 16);
-      ctx.strokeStyle = PALETTE.ch2;
+      ctx.fillStyle = "rgba(20, 20, 22, 0.92)";
+      ctx.fillRect(bx, b.specY + 5, tw, 20);
+      ctx.strokeStyle = PALETTE.ch1;
       ctx.lineWidth = 1;
-      ctx.strokeRect(bx + 0.5, b.specY + 4.5, tw - 1, 15);
-      ctx.fillStyle = PALETTE.ch2;
+      ctx.strokeRect(bx + 0.5, b.specY + 5.5, tw - 1, 19);
+      ctx.fillStyle = PALETTE.ch1;
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(badgeText, bx + 5, b.specY + 12);
+      ctx.fillText(badgeText, bx + 6, b.specY + 15);
     }
 
     // Hover crosshair
@@ -576,9 +576,9 @@ export class ScopeRenderer {
   }
 
   /**
-   * Render live recording oscilloscope trace onto the main waveform/canvas while recording.
+   * Render live recording oscilloscope trace + level bar + sample count HUD while recording.
    */
-  renderLiveMic(ring, ringPos, peak, clip) {
+  renderLiveMic(ring, ringPos, peak, clip, totalSamples = 0, sampleRate = 48000) {
     const { ctx, w, h } = sizeCanvas(this.baseCanvas);
     const { ctx: octx } = sizeCanvas(this.overlayCanvas);
     octx.clearRect(0, 0, w, h);
@@ -586,41 +586,52 @@ export class ScopeRenderer {
     drawGraticule(ctx, 0, 0, w, h, 10, 8);
     const midY = h * 0.5;
 
-    ctx.strokeStyle = clip ? PALETTE.crimson : PALETTE.ch4;
+    ctx.strokeStyle = clip ? PALETTE.crimson : PALETTE.ch1;
     ctx.lineWidth = 2;
     ctx.beginPath();
     const len = ring.length;
     const step = len / w;
     for (let x = 0; x < w; x++) {
       const idx = (ringPos + Math.floor(x * step)) & (len - 1);
-      const y = midY - ring[idx] * (h * 0.42);
+      const y = midY - ring[idx] * (h * 0.4);
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
 
-    ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = clip ? PALETTE.crimson : PALETTE.ch4;
+    const db = 20 * Math.log10(Math.max(peak, 1e-5));
+    const meterW = Math.min(240, w - 32);
+    const meterFrac = Math.max(0, Math.min(1, (db + 60) / 60));
+    ctx.fillStyle = "#18181B";
+    ctx.fillRect(16, h - 26, meterW, 10);
+    ctx.fillStyle = clip ? PALETTE.crimson : db > -6 ? PALETTE.ch1 : "#B5A47A";
+    ctx.fillRect(16, h - 26, meterW * meterFrac, 10);
+    ctx.strokeStyle = "#34343A";
+    ctx.strokeRect(16.5, h - 25.5, meterW - 1, 9);
+
+    ctx.font = '600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = clip ? PALETTE.crimson : PALETTE.ch1;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
+    const sec = sampleRate > 0 ? totalSamples / sampleRate : 0;
     ctx.fillText(
-      `● CANLI HAM KAYIT  //  PEAK ${(20 * Math.log10(Math.max(peak, 1e-5))).toFixed(1)} dBFS${clip ? "  [CLIP!]" : ""}`,
-      14,
-      12
+      `● CANLI KAYIT  ·  ${sec.toFixed(1)}s  ·  ${(totalSamples / 1000).toFixed(0)}k örnek  ·  ${db.toFixed(1)} dBFS${clip ? "  [CLIP!]" : ""}`,
+      16,
+      14
     );
   }
 
   /**
    * Render high-res Harmonic & Subharmonic Spectrum Slice view.
-   * Marks H1..H8 (cyan), subharmonics 0.5/1.5/2.5*f0 (magenta), cepstral envelope (green),
+   * Marks H1..H8 (ivory/amber), subharmonics 0.5/1.5/2.5*f0 (crimson), cepstral envelope (brass),
    * and Singer's Formant band (2.5-3.5 kHz).
    */
   renderSpectrum(slice, showSub = true) {
     const { ctx, w, h } = sizeCanvas(this.spectrumCanvas);
-    const padL = 42,
-      padR = 12,
-      padT = 20,
-      padB = 22;
+    const padL = 48,
+      padR = 14,
+      padT = 24,
+      padB = 26;
     const pw = Math.max(10, w - padL - padR);
     const ph = Math.max(40, h - padT - padB);
 
@@ -628,11 +639,11 @@ export class ScopeRenderer {
     ctx.fillRect(0, 0, w, h);
     drawGraticule(ctx, padL, padT, pw, ph, 10, 5);
 
-    ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = PALETTE.axisText;
     ctx.textAlign = "left";
     ctx.textBaseline = "bottom";
-    ctx.fillText("HARMONİK / SUBHARMONİK SPEKTRUM (dB · LOG FREKANS)", padL + 4, padT - 4);
+    ctx.fillText("HARMONİK / SUBHARMONİK SPEKTRUM (dB · LOG FREKANS)", padL + 4, padT - 5);
 
     if (!slice || !slice.db || slice.db.length < 4) {
       ctx.font = '11px "JetBrains Mono", ui-monospace, monospace';
@@ -662,17 +673,17 @@ export class ScopeRenderer {
     // Singer's Formant highlight (2.5 - 3.5 kHz)
     const sf0 = hzToX(2500);
     const sf1 = hzToX(3500);
-    ctx.fillStyle = "rgba(245, 197, 24, 0.08)";
+    ctx.fillStyle = "rgba(229, 154, 36, 0.11)";
     ctx.fillRect(sf0, padT, sf1 - sf0, ph);
-    ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillStyle = "rgba(245, 197, 24, 0.7)";
+    ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = "rgba(229, 154, 36, 0.85)";
     ctx.textAlign = "center";
-    ctx.fillText("TWANG", (sf0 + sf1) * 0.5, padT + 11);
+    ctx.fillText("TWANG", (sf0 + sf1) * 0.5, padT + 12);
 
     // Harmonic / subharmonic vertical guides
     if (slice.f0 && slice.f0 > 50) {
       if (showSub) {
-        ctx.strokeStyle = "rgba(232, 85, 165, 0.42)";
+        ctx.strokeStyle = "rgba(194, 65, 65, 0.65)";
         ctx.setLineDash([3, 3]);
         ctx.lineWidth = 1;
         for (let k = 1; k <= 6; k++) {
@@ -687,7 +698,7 @@ export class ScopeRenderer {
         ctx.setLineDash([]);
       }
 
-      ctx.strokeStyle = "rgba(34, 211, 238, 0.35)";
+      ctx.strokeStyle = "rgba(246, 245, 241, 0.28)";
       ctx.lineWidth = 1;
       for (let k = 1; k <= 8; k++) {
         const f = k * slice.f0;
@@ -698,15 +709,15 @@ export class ScopeRenderer {
         ctx.lineTo(x, padT + ph);
         ctx.stroke();
         ctx.fillStyle = k <= 2 ? PALETTE.ch1 : PALETTE.ch2;
-        ctx.font = '600 9px "JetBrains Mono", ui-monospace, monospace';
+        ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.textAlign = "center";
-        ctx.fillText(`H${k}`, x, padT + ph - 8);
+        ctx.fillText(`H${k}`, x, padT + ph - 9);
       }
     }
 
     // Spectrum trace
     ctx.strokeStyle = PALETTE.ch2;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     let started = false;
     for (let k = 1; k < slice.db.length; k++) {
@@ -724,10 +735,10 @@ export class ScopeRenderer {
     }
     ctx.stroke();
 
-    // Smooth cepstral envelope overlay (CH4 Green)
+    // Smooth cepstral envelope overlay (Warm Brass)
     if (slice.envDb) {
-      ctx.strokeStyle = "rgba(52, 211, 153, 0.72)";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(229, 154, 36, 0.72)";
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       started = false;
       for (let k = 1; k < slice.envDb.length; k++) {
@@ -749,22 +760,22 @@ export class ScopeRenderer {
     ctx.restore();
 
     // Axis ticks
-    ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = PALETTE.axisText;
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     for (const db of [-15, -35, -55, -75]) {
-      ctx.fillText(`${db}`, padL - 5, dbToY(db));
+      ctx.fillText(`${db}`, padL - 6, dbToY(db));
     }
 
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (const f of [60, 120, 250, 500, 1000, 2000, 4000]) {
       if (f > maxHz) continue;
-      ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, hzToX(f), padT + ph + 5);
+      ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, hzToX(f), padT + ph + 6);
     }
 
-    ctx.strokeStyle = "#26303E";
+    ctx.strokeStyle = "#34343A";
     ctx.lineWidth = 1;
     ctx.strokeRect(padL + 0.5, padT + 0.5, pw - 1, ph - 1);
   }

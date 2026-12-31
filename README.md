@@ -14,7 +14,7 @@ Sıfır harici bağımlılıklı, %100 istemci tarafı (Web Worker DSP) çalış
   - **HNR**, **CPP** (Cepstral Peak Prominence), **Jitter/Shimmer**, 4-bant **aperiyodiklik (D4C)** ve **40–160 Hz AM modülasyon** (false cord göstergesi)
   - Kişisel kalibrasyon (`localStorage`) + iki bölge karşılaştırma / **vokal yorgunluk radarı** (`ΔHNR`, `ΔCPP`, `ΔJitter`, `ΔShimmer`)
   - Kayıpsız 16-bit PCM `.wav` ve `.json` rapor dışa aktarma
-- **Arayüz:** `S11 Precision Oscilloscope` — 10×8 Kartezyen graticule, 4-kanal prob renk kodlaması, `tabular-nums`, boşta %0 CPU/GPU (on-demand çizim).
+- **Arayüz:** `S25 Piyano` mat stüdyo donanım teması (piyano tuşu yok — sadece sıcak kehribar LED `#E59A24` + bordo keçe ayırıcı `#7D2222`, `A−/A+` ölçekleme ve zoom-güvenli `rem` yerleşimi, `tabular-nums`, boşta %0 CPU/GPU on-demand Canvas 2D).
 
 ## Canlı Web (GitHub Pages)
 

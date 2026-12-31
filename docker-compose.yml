@@ -1,0 +1,14 @@
+services:
+  voxlab:
+    build: .
+    container_name: voxlab
+    restart: unless-stopped
+    ports:
+      - "8101:80"
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

@@ -4,9 +4,9 @@
  * manual second entry, markers/calibration persistence, fatigue comparison, and keyboard shortcuts.
  */
 
-import { AudioEngine } from "./audio.js";
-import { ScopeRenderer } from "./renderer.js";
-import { generateSyntheticVoice } from "./dsp/synth.js";
+import { AudioEngine } from "./audio.js?v=2.1";
+import { ScopeRenderer } from "./renderer.js?v=2.1";
+import { generateSyntheticVoice } from "./dsp/synth.js?v=2.1";
 
 const STORAGE_KEY_CALIB = "voxlab_calibration_v1";
 const STORAGE_KEY_SCALE = "voxlab_ui_scale_v1";
@@ -133,7 +133,7 @@ const ui = {
 // State
 const audio = new AudioEngine();
 const renderer = new ScopeRenderer(ui.baseCanvas, ui.overlayCanvas, ui.spectrumCanvas);
-const worker = new Worker("./js/worker.js", { type: "module" });
+const worker = new Worker("./js/worker.js?v=2.1", { type: "module" });
 
 const state = {
   track: null,
@@ -644,6 +644,11 @@ async function toggleRecording() {
     try {
       const res = await audio.stopRecording();
       if (res) {
+        if (res.isSilent) {
+          showNotice(
+            "Kayıt alındı ancak ses sinyali tamamen sessiz (peak = 0). Tarayıcıda doğru mikrofonun seçili olduğunu ve işletim sisteminde mikrofonun sessize (mute) alınmadığını kontrol et."
+          );
+        }
         submitTrackForAnalysis(res.samples, res.sampleRate, res.name);
       } else {
         setStatus("ok", "KAYIT İPTAL");
@@ -668,13 +673,16 @@ async function toggleRecording() {
       s.echoCancellation === false &&
       s.noiseSuppression === false &&
       s.autoGainControl === false;
+    const micShort = (info?.label || "MIC").slice(0, 22);
     setStatus(
       "rec",
       rawFlag
-        ? `RAW MIC AKTİF · ${info.engine}`
-        : `MIC AKTİF (${info?.engine || "PCM"})`
+        ? `RAW · ${micShort} (${info.engine})`
+        : `${micShort} (${info?.engine || "PCM"})`
     );
-    if (info?.ctxState === "suspended") {
+    if (info?.muted) {
+      showNotice(`Seçilen mikrofon (${info.label}) sistem tarafından sessize (muted) alınmış görünüyor!`);
+    } else if (info?.ctxState === "suspended") {
       showNotice("Tarayıcı ses motoru askıda (suspended) görünüyor. Sayfaya bir kez tıklayıp yeniden Kayıt Al'a bas.");
     }
     startLoopIfNeeded();

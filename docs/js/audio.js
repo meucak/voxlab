@@ -38,34 +38,7 @@ export function encodeWavPCM16(samples, sampleRate) {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
-const WORKLET_CODE = `
-class RawCaptureProcessor extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.stopped = false;
-    this.port.onmessage = (e) => {
-      if (e.data === 'stop') this.stopped = true;
-    };
-  }
-  process(inputs) {
-    if (this.stopped) return false;
-    const input = inputs[0];
-    if (input && input.length > 0 && input[0] && input[0].length > 0) {
-      const ch0 = input[0];
-      const copy = new Float32Array(ch0.length);
-      if (input.length > 1 && input[1]) {
-        const ch1 = input[1];
-        for (let i = 0; i < ch0.length; i++) copy[i] = 0.5 * (ch0[i] + ch1[i]);
-      } else {
-        copy.set(ch0);
-      }
-      this.port.postMessage(copy, [copy.buffer]);
-    }
-    return true;
-  }
-}
-registerProcessor('raw-capture-processor', RawCaptureProcessor);
-`;
+const CACHE_VER = "2.1";
 
 function mapMicError(err) {
   const name = err?.name || "";
@@ -410,14 +383,8 @@ export class AudioEngine {
     if (this.ctx.audioWorklet) {
       try {
         if (!this.workletLoaded) {
-          const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
-          const url = URL.createObjectURL(blob);
-          try {
-            await this.ctx.audioWorklet.addModule(url);
-            this.workletLoaded = true;
-          } finally {
-            URL.revokeObjectURL(url);
-          }
+          await this.ctx.audioWorklet.addModule(`./js/worklet-capture.js?v=${CACHE_VER}`);
+          this.workletLoaded = true;
         }
         const node = new AudioWorkletNode(this.ctx, "raw-capture-processor", {
           numberOfInputs: 1,
@@ -454,6 +421,9 @@ export class AudioEngine {
     return {
       settings: this.recSettings,
       engine: this.recEngine,
+      label: track?.label || "Varsayılan Mikrofon",
+      muted: Boolean(track?.muted),
+      readyState: track?.readyState || "unknown",
       sampleRate: this.ctx.sampleRate,
       ctxState: this.ctx.state,
     };
@@ -520,8 +490,13 @@ export class AudioEngine {
 
     const merged = new Float32Array(total);
     let pos = 0;
+    let peak = 0;
     for (const c of this.recChunks) {
       merged.set(c, pos);
+      for (let i = 0; i < c.length; i++) {
+        const a = Math.abs(c[i]);
+        if (a > peak) peak = a;
+      }
       pos += c.length;
     }
     this.recChunks = [];
@@ -532,7 +507,8 @@ export class AudioEngine {
       minute: "2-digit",
       second: "2-digit",
     });
-    return this.loadFromMonoSamples(merged, sr, `Kayıt ${nowLabel}`);
+    const loaded = await this.loadFromMonoSamples(merged, sr, `Kayıt ${nowLabel}`);
+    return { ...loaded, peak, isSilent: peak < 1e-4 };
   }
 
   exportWavBlob() {

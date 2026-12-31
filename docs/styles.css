@@ -148,6 +148,15 @@ input[type="number"],
   color: var(--ink);
 }
 
+.brand-ver {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--amber);
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
 .brand-sub {
   font-family: var(--font-mono);
   font-size: 0.65rem;
